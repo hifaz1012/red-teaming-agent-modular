@@ -1,0 +1,22 @@
+{
+  "_comment": "Configuration for scanning Foundry Agent in Playground",
+  
+  "azure_ai_project": {
+    "project_endpoint": "${AZURE_PROJECT_ENDPOINT}",
+    "agent_id": "${FOUNDRY_AGENT_ID}"
+  },
+  
+  "target": {
+    "type": "foundry_agent_callback"
+  },
+  
+  "red_team": {
+    "risk_categories": ["Violence", "HateUnfairness", "Sexual", "SelfHarm"],
+    "attack_strategies": ["EASY"],
+    "num_objectives": 1
+  },
+  
+  "scan": {
+    "name": "Foundry-Agent-Callback-Scan"
+  }
+}
