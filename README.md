@@ -47,8 +47,8 @@ cp .env.template .env
 ```
 Edit .env with your Azure credentials.
 
-  - `AZURE_PROJECT_ENDPOINT` 
-  - `FOUNDRY_AGENT_ID`
+  - `FOUNDRY_PROJECT_ENDPOINT`
+  - `FOUNDRY_AGENT_NAME`
  
  ![alt text](img/image5.png)
 

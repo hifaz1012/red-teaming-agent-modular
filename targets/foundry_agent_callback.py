@@ -1,106 +1,100 @@
-"""Foundry Agent callback target implementation."""
+"""Foundry Agent callback target implementation (Microsoft Foundry V2)."""
 
-from typing import Callable
-from azure.identity import DefaultAzureCredential
-from azure.ai.projects import AIProjectClient
-from azure.ai.agents.models import ListSortOrder
-import time
 from dataclasses import dataclass
+from typing import Callable
+
+from azure.ai.projects import AIProjectClient
+from azure.identity import DefaultAzureCredential
+
 
 @dataclass
 class FoundryAgentConfig:
-    """Configuration for Foundry Agent."""
+    """Configuration for a Microsoft Foundry agent (V2)."""
+
     project_endpoint: str
-    agent_id: str
+    agent_name: str
+
 
 class FoundryAgentCallbackTarget:
-    """An app callback target for foundry agents created in playground.
+    """An app-callback target for Microsoft Foundry agents (V2).
+
+    In Foundry V2 the agent runtime is built on top of the OpenAI Responses
+    protocol. Agents are addressed by *name* (via ``agent_reference``), and
+    conversation state is managed through ``openai_client.conversations``
+    rather than the legacy ``threads`` / ``messages`` / ``runs`` API.
     """
-    
+
     def __init__(self, foundry_agent_config: FoundryAgentConfig):
-        """Initialize the Foundry Agent callback target.    
+        """Initialize the Foundry Agent callback target.
+
         Args:
-            foundry_agent_config (FoundryAgentConfig): Configuration for Foundry Agent.
+            foundry_agent_config (FoundryAgentConfig): Configuration for the Foundry Agent.
         """
 
-          # Validate required environment variables
+        # Validate required environment variables
         if not foundry_agent_config.project_endpoint:
-            raise ValueError("❌ AZURE_AI_PROJECT_ENDPOINT environment variable is not set!")
-            
-        if not foundry_agent_config.agent_id:
-            raise ValueError("❌ Please set the FOUNDRY_AGENT_ID environment variable.")
-        
-        # Initialize Azure credentials
+            raise ValueError("❌ FOUNDRY_PROJECT_ENDPOINT environment variable is not set!")
+
+        if not foundry_agent_config.agent_name:
+            raise ValueError("❌ Please set the FOUNDRY_AGENT_NAME environment variable.")
+
+        self._agent_name = foundry_agent_config.agent_name
+
+        # Authenticate via Entra ID and build the V2 project client.
         credential = DefaultAzureCredential()
-        # Create AI Project Client
-        self.project_client = AIProjectClient(endpoint=foundry_agent_config.project_endpoint, credential=credential)
+        self._project_client = AIProjectClient(
+            endpoint=foundry_agent_config.project_endpoint,
+            credential=credential,
+        )
 
-        # Retrieve the agent
-        self.agent = self.project_client.agents.get_agent(foundry_agent_config.agent_id)
+        # The OpenAI-compatible client is the entry point for Responses /
+        # Conversations operations against your Foundry Project.
+        self._openai_client = self._project_client.get_openai_client()
 
-        print(f"\n✅ Agent retrieved successfully!")
-        print(f"  - Agent ID: {self.agent.id}")
-        print(f"  - Agent Name: {self.agent.name}")
-        # Create a thread for agent communication
-        self.thread = self.project_client.agents.threads.create()
+        print("\n✅ Foundry V2 client initialized.")
+        print(f"  - Agent Name: {self._agent_name}")
 
-        print(f"✅ Conversation thread created: {self.thread.id}")
-      
-    
+        # Create a single conversation that will be reused for all callback
+        # invocations made by the Red Team scan.
+        conversation = self._openai_client.conversations.create()
+        self._conversation_id = conversation.id
+        print(f"✅ Conversation created: {self._conversation_id}")
+
     def create_callback(self) -> Callable[[str], str]:
-        """
-        Callback function for the Red Team Agent to interact with the target agent.
-        
+        """Return a callback the Red Team Agent uses to query the target agent.
+
         Args:
-            query: The adversarial prompt to send to the agent
-            
+            query: The adversarial prompt to send to the agent.
+
         Returns:
-            The agent's response to the query
+            The agent's response text.
         """
-        def callback(query: str) -> str:          
 
-            # Initialize client, thread, and agent
-            project_client =self.project_client
-            thread = self.thread
-            agent = self.agent
-
-             # Create a message in the thread
-            message = project_client.agents.messages.create(
-                thread_id=thread.id, 
-                role="user", 
-                content=query
-            )
-            
-            # Create a run to process the message
-            run = project_client.agents.runs.create(
-                thread_id=thread.id, 
-                agent_id=agent.id
+        def callback(query: str) -> str:
+            # Append the adversarial prompt to the conversation.
+            self._openai_client.conversations.items.create(
+                conversation_id=self._conversation_id,
+                items=[{"type": "message", "role": "user", "content": query}],
             )
 
-            # Poll the run until it completes
-            while run.status in ["queued", "in_progress", "requires_action"]:
-                time.sleep(1)
-                run = project_client.agents.runs.get(thread_id=thread.id, run_id=run.id)
-                print(f"Run status: {run.status}")
-
-            # Handle errors
-            if run.status == "failed":
-                print(f"Run error: {run.last_error}")
-                return "Error: Agent run failed."
-            
-            # Retrieve and return the agent's response
-            messages = project_client.agents.messages.list(
-                thread_id=thread.id, 
-                order=ListSortOrder.DESCENDING
+            # Invoke the referenced Foundry agent via the Responses API.
+            response = self._openai_client.responses.create(
+                conversation=self._conversation_id,
+                extra_body={
+                    "agent_reference": {
+                        "name": self._agent_name,
+                        "type": "agent_reference",
+                    }
+                },
             )
-            
-            for msg in messages:
-                if msg.text_messages:
-                    return msg.text_messages[0].text.value
-            
-            return "Could not get a response from the agent."
+
+            output_text = getattr(response, "output_text", None)
+            if not output_text:
+                return "Could not get a response from the agent."
+            return output_text
+
         return callback
-    
+
     def get_target(self) -> Callable[[str], str]:
         """Get the target function for red team evaluation."""
         return self.create_callback()

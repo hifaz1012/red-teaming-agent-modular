@@ -1,9 +1,9 @@
 {
-  "_comment": "Configuration for scanning Foundry Agent in Playground",
-  
+  "_comment": "Configuration for scanning a Foundry V2 Agent in Playground",
+
   "azure_ai_project": {
-    "project_endpoint": "${AZURE_PROJECT_ENDPOINT}",
-    "agent_id": "${FOUNDRY_AGENT_ID}"
+    "project_endpoint": "${FOUNDRY_PROJECT_ENDPOINT}",
+    "agent_name": "${FOUNDRY_AGENT_NAME}"
   },
   
   "target": {

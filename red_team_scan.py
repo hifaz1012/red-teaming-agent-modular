@@ -58,12 +58,12 @@ def load_config(config_path: str) -> Dict[str, Any]:
 def create_foundry_agent_config(config_data: Dict[str, Any]) -> Optional[FoundryAgentConfig]:
     """Create Foundry Agent configuration if available."""
     foundry_config = config_data.get("azure_ai_project", {})
-    if not foundry_config.get("project_endpoint") or not foundry_config.get("agent_id"):
+    if not foundry_config.get("project_endpoint") or not foundry_config.get("agent_name"):
         return None
-    
+
     return FoundryAgentConfig(
         project_endpoint=foundry_config["project_endpoint"],
-        agent_id=foundry_config["agent_id"]
+        agent_name=foundry_config["agent_name"]
     )
 
 # ---------------------------------------------------------------------------
